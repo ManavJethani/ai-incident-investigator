@@ -1,0 +1,24 @@
+{
+  "name": "AI Incident Investigator",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
+  },
+  "forwardPorts": [8000, 8001, 8002, 8003, 4317, 4318],
+  "portsAttributes": {
+    "8000": {
+      "label": "API Gateway",
+      "onAutoForward": "notify"
+    },
+    "8001": {
+      "label": "Order Service"
+    },
+    "8002": {
+      "label": "Payment Service"
+    },
+    "8003": {
+      "label": "Inventory Service"
+    }
+  },
+  "postCreateCommand": "pip install --upgrade pip"
+}

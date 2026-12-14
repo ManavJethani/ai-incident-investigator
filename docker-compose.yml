@@ -1,0 +1,247 @@
+
+services:
+
+  # ----------------------------------
+  # OpenTelemetry Collector
+  # ----------------------------------
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.120.0
+    command:
+      - --config=/etc/otelcol-contrib/config.yaml
+    volumes:
+      - ./observability/otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro
+    depends_on:
+      - tempo
+
+
+  # ----------------------------------
+  # Application Microservices
+  # ----------------------------------
+
+  api-gateway:
+    build: ./backend
+    environment:
+      SERVICE_NAME: api-gateway
+      PORT: 8000
+      ORDER_URL: http://order-service:8001
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    ports:
+      - "8000:8000"
+    depends_on:
+      - otel-collector
+      - order-service
+
+  order-service:
+    build: ./backend
+    environment:
+      SERVICE_NAME: order-service
+      PORT: 8001
+      PAYMENT_URL: http://payment-service:8002
+      INVENTORY_URL: http://inventory-service:8003
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    ports:
+      - "8001:8001"
+    depends_on:
+      - otel-collector
+      - payment-service
+      - inventory-service
+
+  payment-service:
+    build: ./backend
+    environment:
+      SERVICE_NAME: payment-service
+      PORT: 8002
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    ports:
+      - "8002:8002"
+    depends_on:
+      - otel-collector
+
+  inventory-service:
+    build: ./backend
+    environment:
+      SERVICE_NAME: inventory-service
+      PORT: 8003
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    ports:
+      - "8003:8003"
+    depends_on:
+      - otel-collector
+
+  investigator:
+    build: ./investigator
+    environment:
+      PROMETHEUS_URL: http://prometheus:9090
+      LOKI_URL: http://loki:3100
+      TEMPO_URL: http://tempo:3200
+      INVESTIGATION_TEST_MODE: "false"
+      INVESTIGATION_TEST_WINDOW_MINUTES: "2"
+    ports:
+      - "8010:8010"
+    depends_on:
+      - prometheus
+      - loki
+      - tempo
+
+  incident-detector:
+    build: ./incident-detector
+    environment:
+      PROMETHEUS_URL: http://prometheus:9090
+      AGENT_URL: http://agent:8011
+      INCIDENT_DB_PATH: /data/incidents.db
+      DETECTION_INTERVAL_SECONDS: 15
+      INVESTIGATION_COOLDOWN_SECONDS: 300
+      INVESTIGATION_RETRY_MAX_SECONDS: 3600
+    volumes:
+      - incident-detector-data:/data
+    ports:
+      - "8012:8012"
+    depends_on:
+      - prometheus
+      - agent
+    restart: unless-stopped
+
+  mcp-server:
+    build: ./mcp-server
+    environment:
+      PROMETHEUS_URL: http://prometheus:9090
+      LOKI_URL: http://loki:3100
+      TEMPO_URL: http://tempo:3200
+      INVESTIGATOR_URL: http://investigator:8010
+      FASTMCP_HOST: 0.0.0.0
+      FASTMCP_PORT: 8000
+    ports:
+      - "8020:8000"
+    depends_on:
+      - prometheus
+      - loki
+      - tempo
+      - investigator
+    restart: unless-stopped
+  ui:
+    build: ./ui
+    environment:
+      AGENT_URL: http://agent:8011
+      INVESTIGATOR_URL: http://investigator:8010
+      GATEWAY_URL: http://api-gateway:8000
+      INVENTORY_URL: http://inventory-service:8003
+      PAYMENT_URL: http://payment-service:8002
+    ports:
+      - "7860:7860"
+    depends_on:
+      - agent
+      - investigator
+      - api-gateway
+      - inventory-service
+    restart: unless-stopped
+
+  agent:
+    build: ./agent
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_MODEL: gpt-4o-mini
+      MCP_SERVER_URL: http://mcp-server:8000/mcp
+    ports:
+      - "8011:8011"
+    depends_on:
+      - mcp-server
+    restart: unless-stopped
+
+
+  # ----------------------------------
+  # Prometheus
+  # ----------------------------------
+
+  prometheus:
+    image: prom/prometheus:latest
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+
+
+  # ----------------------------------
+  # Loki
+  # ----------------------------------
+
+  loki:
+    image: grafana/loki:latest
+    command:
+      - -config.file=/etc/loki/loki.yml
+    volumes:
+      - ./observability/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    ports:
+      - "3100:3100"
+
+
+  # ----------------------------------
+  # Tempo
+  # ----------------------------------
+
+  tempo:
+    image: grafana/tempo:latest
+    command:
+      - -config.file=/etc/tempo/tempo.yml
+    volumes:
+      - ./observability/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "3200:3200"
+    depends_on:
+      - loki
+
+
+  # ----------------------------------
+  # Grafana Alloy - Log collection
+  # ----------------------------------
+
+  alloy:
+    image: grafana/alloy:latest
+    user: "0"
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports:
+      - "12345:12345"
+    depends_on:
+      - loki
+
+
+  # ----------------------------------
+  # Grafana
+  # ----------------------------------
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+      - loki
+      - tempo
+
+
+volumes:
+  prometheus-data:
+  loki-data:
+  tempo-data:
+  grafana-data:
+  incident-detector-data:
+  

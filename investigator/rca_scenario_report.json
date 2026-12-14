@@ -1,0 +1,58 @@
+{
+  "scenarios": [
+    {
+      "scenario": "inventory_http_500",
+      "expected": "suspected",
+      "actual": "suspected",
+      "passed": true
+    },
+    {
+      "scenario": "database_acquisition_timeout",
+      "expected": "strongly_supported",
+      "actual": "strongly_supported",
+      "passed": true
+    },
+    {
+      "scenario": "database_pool_exhaustion",
+      "expected": "strongly_supported",
+      "actual": "strongly_supported",
+      "passed": true
+    },
+    {
+      "scenario": "database_unavailable",
+      "expected": "suspected",
+      "actual": "suspected",
+      "passed": true
+    },
+    {
+      "scenario": "payment_http_500",
+      "expected": "suspected",
+      "actual": "suspected",
+      "passed": true
+    },
+    {
+      "scenario": "missing_traces",
+      "expected": "undetermined",
+      "actual": "undetermined",
+      "passed": true
+    },
+    {
+      "scenario": "healthy",
+      "expected": "undetermined",
+      "actual": "undetermined",
+      "passed": true
+    },
+    {
+      "scenario": "no_traffic",
+      "expected": "undetermined",
+      "actual": "undetermined",
+      "passed": true
+    },
+    {
+      "scenario": "simultaneous_failures",
+      "expected": "suspected",
+      "actual": "suspected",
+      "passed": true
+    }
+  ]
+}
